@@ -7,12 +7,20 @@
 //! answered (3p4), both as JSON text (NcString: every property typed); Post (3m1) sends a body (JSON text, or a JSON
 //! object) to the path, when the Tap allows control from the network.
 //!
+//! Then one object per parameter of the module (the Tap's parameter registry, wbs_plugin::params; XTM docs/LOGIC.md
+//! §5): WbsBoolParameter [1, 2, 0, 2] (value NcBoolean), WbsNumberParameter [1, 2, 0, 3] (value NcFloat64, its
+//! minimum, maximum, step and unit), WbsStringParameter [1, 2, 0, 4] (value NcString; an enum's options),
+//! WbsActionParameter [1, 2, 0, 5] (method Fire). Each holds its path (3p1), label (3p2), value (3p3) and onAir (3p4);
+//! the value is read from the registry and Set (1m2) on it, or Fire (3m1), writes through the module's own POST, only
+//! while the Tap allows control from the network.
+//!
 //! The class and datatype descriptors are the AMWA MS-05-02 models themselves (models/, bundled by build.rs), so a
 //! controller sees exactly the standard's.
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use wbs_plugin::params::{Kind as PKind, Param};
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
@@ -21,6 +29,10 @@ pub use generated::API;
 
 pub const NC_VERSION: &str = "v1.0.0";
 pub const ENDPOINT_CLASS: [i64; 4] = [1, 2, 0, 1];
+pub const BOOL_CLASS: [i64; 4] = [1, 2, 0, 2];
+pub const NUMBER_CLASS: [i64; 4] = [1, 2, 0, 3];
+pub const STRING_CLASS: [i64; 4] = [1, 2, 0, 4];
+pub const ACTION_CLASS: [i64; 4] = [1, 2, 0, 5];
 pub const PROPERTY_CHANGED: (u32, u32) = (1, 1);
 
 /// NcMethodStatus
@@ -69,12 +81,63 @@ fn endpoint_class() -> Value {
     })
 }
 
+/// The parameter classes: (class id, name, value type, extra properties (name, type, sequence)).
+fn param_classes() -> Vec<Value> {
+    let prop = |i: u32, name: &str, ty: &str, ro: bool, seq: bool, nullable: bool, d: &str| {
+        json!({"description": d, "id": {"level": 3, "index": i}, "name": name, "typeName": ty, "isReadOnly": ro,
+               "isNullable": nullable, "isSequence": seq, "isDeprecated": false, "constraints": null})
+    };
+    let base = |value: Option<&str>| {
+        let mut v = vec![
+            prop(1, "path", "NcString", true, false, false, "The parameter's path in the Tap's registry (faders/3/level)"),
+            prop(2, "label", "NcString", true, false, false, "The console's words for it (FADERS 3 · LEVEL)"),
+        ];
+        if let Some(t) = value {
+            v.push(prop(3, "value", t, false, false, true, "Its value; Set writes it through the module (only while the Tap allows control from the network)"));
+        }
+        v.push(prop(4, "onAir", "NcBoolean", true, false, false, "It can take signal off air"));
+        v
+    };
+    let class = |id: [i64; 4], name: &str, d: &str, props: Vec<Value>, methods: Value| {
+        json!({"description": d, "classId": id, "name": name, "fixedRole": null, "properties": props, "methods": methods, "events": []})
+    };
+    let mut num = base(Some("NcFloat64"));
+    num.extend([
+        prop(5, "minimum", "NcFloat64", true, false, false, "The least value"),
+        prop(6, "maximum", "NcFloat64", true, false, false, "The greatest value"),
+        prop(7, "step", "NcFloat64", true, false, false, "The step"),
+        prop(8, "unit", "NcString", true, false, false, "The unit (dB, or empty)"),
+    ]);
+    let mut text = base(Some("NcString"));
+    text.push(prop(5, "options", "NcString", true, true, false, "The values it can take (an enum), empty for free text"));
+    vec![
+        class(BOOL_CLASS, "WbsBoolParameter", "A Ward-Beck Tap parameter that is on or off", base(Some("NcBoolean")), json!([])),
+        class(NUMBER_CLASS, "WbsNumberParameter", "A Ward-Beck Tap parameter that is a number in a range", num, json!([])),
+        class(STRING_CLASS, "WbsStringParameter", "A Ward-Beck Tap parameter that is words: one of its options, or free text", text, json!([])),
+        class(ACTION_CLASS, "WbsActionParameter", "A Ward-Beck Tap key that does something", base(None), json!([{
+            "description": "Do it (only while the Tap allows control from the network)", "id": {"level": 3, "index": 1}, "name": "Fire",
+            "resultDatatype": "NcMethodResult", "parameters": [], "isDeprecated": false,
+        }])),
+    ]
+}
+
+/// The class of a parameter.
+pub fn param_class(p: &Param) -> [i64; 4] {
+    match p.kind {
+        PKind::Bool => BOOL_CLASS,
+        PKind::Number { .. } => NUMBER_CLASS,
+        PKind::Enum(_) | PKind::Text => STRING_CLASS,
+        PKind::Action => ACTION_CLASS,
+    }
+}
+
 fn registry() -> &'static Registry {
     static R: OnceLock<Registry> = OnceLock::new();
     R.get_or_init(|| {
         let parse = |t: &&str| serde_json::from_str::<Value>(t).ok();
         let mut classes: Vec<Value> = generated::CLASSES.iter().filter_map(parse).collect();
         classes.push(endpoint_class());
+        classes.extend(param_classes());
         let mut datatypes: Vec<Value> = [
             ("NcBoolean", "Boolean primitive type"), ("NcInt16", "short"), ("NcInt32", "long"), ("NcInt64", "longlong"),
             ("NcUint16", "unsignedshort"), ("NcUint32", "unsignedlong"), ("NcUint64", "unsignedlonglong"),
@@ -169,6 +232,8 @@ pub enum Kind {
     DeviceManager,
     ClassManager,
     Endpoint { path: String, get: bool, post: bool },
+    /// one parameter of the Tap's registry
+    Param(Box<Param>),
 }
 
 #[derive(Clone, Debug)]
@@ -194,6 +259,14 @@ pub trait Host {
     fn post(&self, path: &str, body: &Value) -> Option<Result<Value, String>>;
     /// Control from the network allowed (Post on an endpoint).
     fn control(&self) -> bool;
+    /// A parameter's value now (the registry's).
+    fn param_value(&self, _path: &str) -> Value {
+        Value::Null
+    }
+    /// Set a parameter (through its module's POST): the module's answer.
+    fn param_set(&self, path: &str, _value: &Value) -> Result<Value, String> {
+        Err(format!("no parameter {path}"))
+    }
 }
 
 /// One module's device: its objects by oid.
@@ -240,6 +313,37 @@ impl Device {
         Device { module: module.into(), uuid: uuid.into(), serial: serial.into(), version: version.into(), objs }
     }
 
+    /// One object per parameter, after the API blocks (each its own role: the path, "/" as "-").
+    pub fn add_params(&mut self, params: &[Param]) {
+        let mut oid = self.objs.keys().max().copied().unwrap_or(3) + 1;
+        let mut roles: Vec<String> = self.objs.values().map(|o| o.role.clone()).collect();
+        let mut added = Vec::new();
+        for p in params {
+            let base = p.path.replace(['/', '.'], "-");
+            let mut role = base.clone();
+            let mut n = 2;
+            while roles.contains(&role) {
+                role = format!("{base}-{n}");
+                n += 1;
+            }
+            roles.push(role.clone());
+            self.objs.insert(oid, Obj {
+                oid, class_id: param_class(p).to_vec(), role, owner: Some(1), description: p.label.clone(), kind: Kind::Param(Box::new(p.clone())),
+                user_label: None, enabled: true, extra: BTreeMap::new(), last_result: Value::Null,
+            });
+            added.push(oid);
+            oid += 1;
+        }
+        if let Some(Obj { kind: Kind::Block(m), .. }) = self.objs.get_mut(&1) {
+            m.extend(added);
+        }
+    }
+
+    /// Every parameter object: (oid, its path).
+    pub fn param_oids(&self) -> Vec<(u32, String)> {
+        self.objs.values().filter_map(|o| match &o.kind { Kind::Param(p) if p.kind != PKind::Action => Some((o.oid, p.path.clone())), _ => None }).collect()
+    }
+
     fn member_descriptor(&self, o: &Obj) -> Value {
         json!({"description": o.description, "role": o.role, "oid": o.oid, "constantOid": true, "classId": o.class_id,
                "userLabel": o.user_label, "owner": o.owner.unwrap_or(0)})
@@ -281,7 +385,25 @@ impl Device {
             ((1, 5), _) => json!(o.role),
             ((1, 6), _) => json!(o.user_label),
             ((1, 7), _) | ((1, 8), _) => Value::Null,
-            ((2, 1), Kind::Block(_)) | ((2, 1), Kind::Endpoint { .. }) => json!(o.enabled),
+            ((2, 1), Kind::Block(_)) | ((2, 1), Kind::Endpoint { .. }) | ((2, 1), Kind::Param(_)) => json!(o.enabled),
+            ((3, 1), Kind::Param(p)) => json!(p.path),
+            ((3, 2), Kind::Param(p)) => json!(p.label),
+            ((3, 3), Kind::Param(p)) if p.kind != PKind::Action => host.param_value(&p.path),
+            ((3, 4), Kind::Param(p)) => json!(p.on_air),
+            ((3, 5), Kind::Param(p)) => match &p.kind {
+                PKind::Number { min, .. } => json!(min),
+                PKind::Enum(o) => json!(o),
+                PKind::Text => json!([]),
+                _ => return Err((st::PROPERTY_NI, format!("no property {key} on {}", class_name(&o.class_id)))),
+            },
+            ((3, 6), Kind::Param(p)) | ((3, 7), Kind::Param(p)) | ((3, 8), Kind::Param(p)) if matches!(p.kind, PKind::Number { .. }) => {
+                let PKind::Number { max, step, unit, .. } = &p.kind else { unreachable!() };
+                match id.1 {
+                    6 => json!(max),
+                    7 => json!(step),
+                    _ => json!(unit),
+                }
+            }
             ((2, 2), Kind::Block(_)) => json!(self.members(oid).iter().map(|m| self.member_descriptor(m)).collect::<Vec<_>>()),
             ((3, 1), Kind::DeviceManager) => json!(NC_VERSION),
             ((3, 2), Kind::DeviceManager) => json!({"name": "Ward-Beck Systems", "organizationId": null, "website": "https://ward-beck.com"}),
@@ -380,6 +502,36 @@ impl Device {
                     Err(e) => return err(e.0, e.1),
                 };
                 let v = a("value").cloned().unwrap_or(Value::Null);
+                // a parameter's value: written through its module
+                if let (Kind::Param(p), (3, 3)) = (&o.kind, id) {
+                    if p.kind == PKind::Action {
+                        return err(st::PROPERTY_NI, "an action has no value (Fire it)".into());
+                    }
+                    if p.set.is_none() {
+                        return err(st::READONLY, format!("{} is read only", p.path));
+                    }
+                    let fits = match p.kind {
+                        PKind::Bool => v.is_boolean(),
+                        PKind::Number { .. } => v.is_number(),
+                        _ => v.is_string(),
+                    };
+                    if !fits {
+                        return err(st::PARAMETER, format!("{} wants {}", p.path, p.kind.name()));
+                    }
+                    if !host.control() {
+                        return err(st::UNAUTHORIZED, "control from the network is off on this Tap (NMOS IS-12 tab: CONTROL)".into());
+                    }
+                    if !o.enabled {
+                        return err(st::INVALID, "disabled".into());
+                    }
+                    return match host.param_set(&p.path, &v) {
+                        Ok(_) => {
+                            let now = host.param_value(&p.path);
+                            (json!({"status": st::OK}), vec![(oid, id, if now.is_null() { v } else { now })])
+                        }
+                        Err(e) => err(st::DEVICE_ERROR, e),
+                    };
+                }
                 return match self.set(oid, id, &v) {
                     Ok(changed) => (json!({"status": st::OK}), if changed { vec![(oid, id, v)] } else { Vec::new() }),
                     Err(e) => err(e.0, e.1),
@@ -455,6 +607,19 @@ impl Device {
                     None => Err((st::INVALID, "invalid name argument".into())),
                 }
             }
+            (3, 1) if matches!(&o.kind, Kind::Param(p) if p.kind == PKind::Action) => {
+                let Kind::Param(p) = &o.kind else { unreachable!() };
+                if p.set.is_none() {
+                    return err(st::INVALID, format!("{} does nothing", p.path));
+                }
+                if !host.control() {
+                    return err(st::UNAUTHORIZED, "control from the network is off on this Tap (NMOS IS-12 tab: CONTROL)".into());
+                }
+                if !o.enabled {
+                    return err(st::INVALID, "disabled".into());
+                }
+                host.param_set(&p.path, &Value::Null).map(|_| Value::Null).map_err(|e| (st::DEVICE_ERROR, e))
+            }
             (3, 1) => {
                 let Kind::Endpoint { path, post, .. } = &o.kind else { return err(st::METHOD_NI, "no such method".into()) };
                 if !*post {
@@ -513,6 +678,7 @@ impl Device {
                 _ => None,
             }).collect::<Vec<_>>()),
         );
+        m.insert("params".into(), json!(self.objs.values().filter(|o| matches!(o.kind, Kind::Param(_))).count()));
         m
     }
 }
@@ -557,6 +723,56 @@ mod tests {
                 assert!(datatype_descriptor(t, false).is_some(), "{t}");
             }
         }
+    }
+
+    struct P(std::sync::Mutex<Value>, bool);
+    impl Host for P {
+        fn get(&self, _p: &str) -> Option<Result<Value, String>> {
+            None
+        }
+        fn post(&self, _p: &str, _b: &Value) -> Option<Result<Value, String>> {
+            None
+        }
+        fn control(&self) -> bool {
+            self.1
+        }
+        fn param_value(&self, _p: &str) -> Value {
+            self.0.lock().unwrap().clone()
+        }
+        fn param_set(&self, _p: &str, v: &Value) -> Result<Value, String> {
+            *self.0.lock().unwrap() = v.clone();
+            Ok(json!({}))
+        }
+    }
+
+    #[test]
+    fn a_parameter_is_an_object_read_and_set_under_control() {
+        let mut d = dev();
+        d.add_params(&[
+            Param::number("coms", "coms/talkback/level", "M451 · LEVEL", -20.0, 10.0, "dB", 0.5).read("/api/coms", "/level_db").write("/api/coms", r#"{"level_db": $v}"#),
+            Param::action("coms", "coms/talkback/all/on", "M451 · ALL ON").write("/api/coms", r#"{"all": true}"#),
+        ]);
+        assert_eq!(d.objs[&6].role, "coms-talkback-level");
+        assert_eq!(d.objs[&6].class_id, NUMBER_CLASS.to_vec());
+        let h = P(std::sync::Mutex::new(json!(-3.0)), false);
+        let (r, _) = d.invoke(6, (1, 1), &json!({"id": {"level": 3, "index": 3}}), &h);
+        assert_eq!(r["value"], -3.0);
+        let (r, _) = d.invoke(6, (1, 1), &json!({"id": {"level": 3, "index": 8}}), &h);
+        assert_eq!(r["value"], "dB");
+        let (r, _) = d.invoke(6, (1, 2), &json!({"id": {"level": 3, "index": 3}, "value": 2.0}), &h);
+        assert_eq!(r["status"], 401);
+        let h = P(std::sync::Mutex::new(json!(-3.0)), true);
+        let (r, ch) = d.invoke(6, (1, 2), &json!({"id": {"level": 3, "index": 3}, "value": 2.0}), &h);
+        assert_eq!(r["status"], 200);
+        assert_eq!(ch[0], (6, (3, 3), json!(2.0)));
+        let (r, _) = d.invoke(6, (1, 2), &json!({"id": {"level": 3, "index": 3}, "value": "x"}), &h);
+        assert_eq!(r["status"], 417);
+        let (r, _) = d.invoke(7, (3, 1), &json!({}), &h);
+        assert_eq!(r["status"], 200);
+        let (r, _) = d.invoke(1, (2, 1), &json!({}), &h);
+        assert_eq!(r["value"].as_array().unwrap().len(), 6);
+        assert_eq!(class_name(&STRING_CLASS), "WbsStringParameter");
+        assert_eq!(d.param_oids(), vec![(6, "coms/talkback/level".to_string())]);
     }
 
     #[test]

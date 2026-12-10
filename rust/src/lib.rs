@@ -6,7 +6,8 @@
 //! Transmitters (server.rs): an IS-04 v1.3 node of its own on :9014 (WBS_IS12_PORT, every interface), one IS-04
 //! device per Tap module (every plugged-in plugin), each with its IS-12 control
 //! (urn:x-nmos:control:ncp/v1.0, ws://<host>:9014/x-nmos/ncp/v1.0/<module>) and its MS-05-02 device model (model.rs):
-//! root block, device manager, class manager, and one WbsApiEndpoint worker per /api path of the module. Registered
+//! root block, device manager, class manager, one WbsApiEndpoint worker per /api path of the module, and one
+//! Wbs*Parameter object per parameter the module declares in the Tap's registry (wbs_plugin::params). Registered
 //! with a registry when one is heard (_nmos-register._tcp), else advertised peer to peer (_nmos-node._tcp).
 //! Commands, subscriptions and property-changed notifications (a subscribed endpoint's value is read once a second,
 //! only while subscribed). Post on an endpoint (a write to the Tap) only while CONTROL is on (off by default).

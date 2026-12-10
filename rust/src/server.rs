@@ -55,6 +55,12 @@ impl Host for TapHost {
     fn control(&self) -> bool {
         state().control
     }
+    fn param_value(&self, path: &str) -> Value {
+        wbs_plugin::params::value(path)
+    }
+    fn param_set(&self, path: &str, value: &Value) -> Result<Value, String> {
+        wbs_plugin::params::set(path, value)
+    }
 }
 
 // ---- identity ----
@@ -133,11 +139,14 @@ fn build_devices() {
     let mut d = devices();
     for p in wbs_plugin::plugins() {
         let name = p.name();
-        if name.contains(['/', '.', ' ']) {
+        // the parameter registry's own routes are no module: its parameters are in their modules' devices
+        if name.contains(['/', '.', ' ']) || name == "params" {
             continue;
         }
         let paths: Vec<(&str, bool, bool)> = model::API.iter().find(|(n, _)| *n == name).map(|(_, p)| p.to_vec()).unwrap_or_default();
         let mut dev = Device::new(name, &device_id(name), &format!("{}-{name}", host_name()), ver, &paths);
+        let params: Vec<wbs_plugin::params::Param> = wbs_plugin::params::all().into_iter().map(|e| e.param).filter(|p| p.module == name).collect();
+        dev.add_params(&params);
         for (oid, l) in labels.get(name).into_iter().flatten() {
             if let Some(o) = dev.objs.get_mut(oid) {
                 o.user_label = Some(l.clone());
@@ -161,7 +170,7 @@ fn node_json() -> Value {
 fn device_json(d: &Device) -> Value {
     json!({
         "id": d.uuid, "version": version(), "label": format!("{} · {}", d.module.to_uppercase(), host_name()),
-        "description": format!("Ward-Beck Audio Tap module {}: {} API block(s)", d.module, d.live_oids().len()),
+        "description": format!("Ward-Beck Audio Tap module {}: {} API block(s), {} parameter(s)", d.module, d.live_oids().len(), d.param_oids().len()),
         "tags": {"urn:x-wbs:module": [d.module]}, "type": "urn:x-nmos:device:generic", "node_id": node_id(),
         "senders": [], "receivers": [],
         "controls": [{"type": NCP, "href": href(&d.module), "authorization": false}],
@@ -332,7 +341,24 @@ fn watcher() {
             }
         }
         last.retain(|k, _| want.contains(k));
+        if !want.is_empty() {
+            // a controller listens: the registry reads its modules at the quick rate
+            wbs_plugin::params::want();
+        }
         for (module, oid) in want {
+            // a parameter: the registry's value, as it is
+            let param = devices().get(&module).and_then(|d| d.param_oids().into_iter().find(|(o, _)| *o == oid).map(|(_, p)| p));
+            if let Some(path) = param {
+                let v = wbs_plugin::params::value(&path);
+                let t = v.to_string();
+                let key = (module.clone(), oid);
+                let changed = last.get(&key).map(|old| *old != t).unwrap_or(false);
+                last.insert(key, t);
+                if changed {
+                    notify(&module, &[(oid, (3, 3), v)]);
+                }
+                continue;
+            }
             let path = devices().get(&module).and_then(|d| d.live_oids().into_iter().find(|(o, _)| *o == oid).map(|(_, p)| p));
             let Some(path) = path else { continue };
             let Some(Ok(v)) = TapHost.get(&path) else { continue };
