@@ -15,6 +15,7 @@
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
+import { mountToolkit } from '../../NMOS-IS-04.WBSps.ca/web/toolkit';
 
 const DAEMON = 'http://localhost:8467';
 const POLL_MS = 2000;
@@ -54,6 +55,8 @@ export class Is12View {
           <button type="button" class="dv-key" data-is12="control" title="Controllers may POST to the TAP's API (off: read only)">CONTROL</button>
         </div>
         <div class="is12-mode" data-is12-mode></div>
+        <!-- the NMOS TOOLKIT key (NMOS-IS-04.WBSps.ca/web/toolkit.ts; user, 2026-12-09: "a button an an IS-12 and IS-07 module") -->
+        <div data-nmos-kit></div>
         <div class="dv-add">
           <textarea rows="3" spellcheck="false" data-is12-url placeholder="ws://host:port/x-nmos/ncp/v1.0/… or http://node:port" aria-label="IS-12 device or NMOS node to add"></textarea>
           <div class="dv-add-row"><button type="button" class="dv-btn" data-is12-act="add">Add</button></div>
@@ -68,6 +71,7 @@ export class Is12View {
         <div class="is12-props" data-is12-props></div>
         <i class="dv-screw dv-screw-bottom"></i>
       </section>`;
+    mountToolkit(this.el.querySelector<HTMLElement>('[data-nmos-kit]')!);
     this.el.addEventListener('click', (e) => this.click(e));
     this.el.addEventListener('keydown', (e) => this.keydown(e as KeyboardEvent));
     registerApiHover((el) => this.apiOf(el));
