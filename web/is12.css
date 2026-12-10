@@ -10,7 +10,7 @@
 .is12-tools .dv-add { margin-top: auto; }
 .is12-tools .dv-add textarea { min-height: 70px; }
 .dv-m498.is12-device { width: 360px; }
-.dv-m498.is12-device[hidden] { display: none; }
+.is12-hint { opacity: 0.7; padding: 4px 2px; white-space: normal; }
 .is12-tree, .is12-props {
   min-height: 0; overflow: auto; box-sizing: border-box; padding: 2px 4px;
   background: var(--wbs-strip, #f4f1e6); color: var(--wbs-strip-ink, #111); border: 1px solid var(--wbs-strip-edge, #9a968a);
@@ -24,7 +24,7 @@
 .is12-role { font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
 .is12-class { color: var(--wbs-strip-sub, #444); font-weight: 500; }
 .is12-head { font-weight: 800; padding-bottom: 2px; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); overflow-wrap: anywhere; }
-.is12-prop { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 6px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.is12-prop { display: grid; grid-template-columns: minmax(5em, 38%) minmax(0, 1fr); gap: 6px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
 .is12-pname { color: var(--wbs-strip-sub, #444); overflow: hidden; text-overflow: ellipsis; }
 .is12-val { overflow-wrap: anywhere; max-height: 6.8em; overflow: hidden; }
 .is12-rw { cursor: text; }
@@ -33,3 +33,6 @@
 .is12-edit { width: 100%; box-sizing: border-box; font: inherit; padding: 0 2px; }
 .is12-props .dv-add textarea { min-height: 40px; }
 .is12-msg { font-weight: 700; padding-top: 2px; }
+/* the keys in the module's ink: on the plate, and on the card in the properties */
+.is12-tools .dv-btn { color: var(--wbs-ink, #e6eaee); border-color: currentColor; }
+.is12-props .dv-btn { color: var(--wbs-strip-ink, #111); border-color: var(--wbs-strip-edge, #9a968a); }

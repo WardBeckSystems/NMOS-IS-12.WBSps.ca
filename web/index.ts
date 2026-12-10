@@ -13,7 +13,7 @@
  *              subscription; a writable one is set by clicking it, an API block takes a POST.
  */
 
-import { shownEvery } from '../../src/modules/visible-loop';
+import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 
 const DAEMON = 'http://localhost:8467';
@@ -62,7 +62,7 @@ export class Is12View {
       </section>
       <div class="dv-rack is12-rack" data-is12-list="mine"></div>
       <div class="dv-rack is12-rack" data-is12-list="heard"></div>
-      <section class="dv-m498 is12-device" data-rack-units="2" aria-label="The open IS-12 device" hidden>
+      <section class="dv-m498 is12-device" data-rack-units="2" style="--rack-units:2" aria-label="The open IS-12 device">
         <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>M498</span></div><div class="wbs-mod-does" data-is12-title>DEVICE</div>
         <div class="is12-tree" data-is12-tree></div>
         <div class="is12-props" data-is12-props></div>
@@ -71,8 +71,10 @@ export class Is12View {
     this.el.addEventListener('click', (e) => this.click(e));
     this.el.addEventListener('keydown', (e) => this.keydown(e as KeyboardEvent));
     registerApiHover((el) => this.apiOf(el));
+    // polled while a module of it shows (the bay itself is display: contents in the Rack: no box to watch)
     this.poll();
-    shownEvery(this.el, POLL_MS, () => this.poll());
+    const timer = new ShownTimer(POLL_MS, () => this.poll());
+    this.el.querySelectorAll('.is12-tools, .is12-device').forEach((m) => timer.watch(m));
     return this;
   }
 
@@ -179,7 +181,6 @@ export class Is12View {
     if (this.online === false) {
       mode.textContent = 'NO TAP';
       this.el.querySelectorAll<HTMLElement>('[data-is12-list]').forEach((l) => { l.innerHTML = ''; });
-      this.el.querySelector<HTMLElement>('.is12-device')!.hidden = true;
       return;
     }
     const d = this.d;
@@ -220,11 +221,19 @@ export class Is12View {
     this.el.querySelector('[data-is12-list="heard"]')!.innerHTML = this.m498('HEARD', heard, 'Listening…');
 
     // the open device
-    const dev = this.el.querySelector<HTMLElement>('.is12-device')!;
-    dev.hidden = !this.href;
-    if (!this.href) return;
-    const label = (rx.endpoints ?? []).find((x: any) => x.href === this.href)?.label ?? this.href;
-    this.el.querySelector('[data-is12-title]')!.textContent = `${label} · ${(open?.state ?? 'opening').toUpperCase()}`;
+    const title = this.el.querySelector<HTMLElement>('[data-is12-title]')!;
+    // a foot title laid out in two halves keeps its text in data-does (src/modules/foot-title.ts): written again as one
+    const setTitle = (s: string) => { if ((title.dataset.does ?? title.textContent) !== s) { title.classList.remove('does-split'); title.dataset.does = s; title.textContent = s; } };
+    if (!this.href) {
+      setTitle('DEVICE');
+      this.el.querySelector('[data-is12-tree]')!.innerHTML = '<div class="is12-hint">Click a module or a device heard: its blocks, live</div>';
+      this.el.querySelector('[data-is12-props]')!.innerHTML = '';
+      return;
+    }
+    // its name; the state only while it is not live
+    const label = String((rx.endpoints ?? []).find((x: any) => x.href === this.href)?.label ?? this.href).split(' · ')[0];
+    const st = open?.state ?? 'connecting';
+    setTitle(st === 'live' ? label : `${label} · ${st.toUpperCase()}`);
     const objs: any[] = open?.objects ?? [];
     this.el.querySelector('[data-is12-tree]')!.innerHTML = open?.error ? `<div class="dv-err">${esc(open.error)}</div>`
       : objs.map((o) => `<div class="is12-obj${o.oid === this.oid ? ' is12-on' : ''}" data-is12-oid="${o.oid}" style="--is12-depth:${o.depth}" title="${esc(o.path.join('.'))} · oid ${o.oid}">
