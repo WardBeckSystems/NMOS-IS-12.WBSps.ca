@@ -1,4 +1,4 @@
-// Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (1@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! Build step: bundles the MS-05-02 models (models/, AMWA, Apache 2.0) and writes the API catalogue — every Tap
 //! plugin's name and the /api paths its get() / post() answer, read from the plugin sources of the Tap workspace this
 //! crate is built in (modules/NMOS-IS-12.WBSps.ca/rust → ../../..). A path ending in "/" is a prefix and left out.

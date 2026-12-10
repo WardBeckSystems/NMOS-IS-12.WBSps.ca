@@ -1,4 +1,4 @@
-// Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (1@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! NMOS IS-12, the Tap's device control (user, 2026-12-09: "a new tab in the discovery called NMOS IS-12 … all the
 //! configuration advertisements for all the API blocks that are the module … a full IS-12 transmission system and full
 //! IS-12 receivers to view the things out there").
