@@ -1,0 +1,35 @@
+/*! Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio */
+/* NMOS IS-12 in the Discovery bay: M498 modules (css/components/discovery.css), the open device's tree and
+   properties on the strip card, in the theme's tokens */
+.is12-rack { display: flex; flex: none; }
+.routing-unit .is12-rack { display: contents; }
+.is12-keys { display: flex; flex-direction: column; gap: 4px; }
+.is12-keys .dv-key { padding: 3px 5px; }
+.is12-keys .dv-key.is12-warn { color: #1c1200; background: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.7); }
+.is12-mode { font: 700 0.55rem ui-monospace, monospace; letter-spacing: 0.04em; opacity: 0.85; overflow-wrap: anywhere; }
+.is12-tools .dv-add { margin-top: auto; }
+.is12-tools .dv-add textarea { min-height: 70px; }
+.dv-m498.is12-device { width: 360px; }
+.dv-m498.is12-device[hidden] { display: none; }
+.is12-tree, .is12-props {
+  min-height: 0; overflow: auto; box-sizing: border-box; padding: 2px 4px;
+  background: var(--wbs-strip, #f4f1e6); color: var(--wbs-strip-ink, #111); border: 1px solid var(--wbs-strip-edge, #9a968a);
+  font: 600 0.58rem/1.35 ui-monospace, monospace;
+}
+.is12-tree { flex: 0 1 38%; }
+.is12-props { flex: 1 1 62%; }
+.is12-obj { display: flex; gap: 6px; padding: 1px 0 1px calc(var(--is12-depth, 0) * 10px); cursor: pointer; white-space: nowrap; }
+.is12-obj:hover { box-shadow: inset 0 0 0 1px #f97316; }
+.is12-obj.is12-on { background: #ffe14d; }
+.is12-role { font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.is12-class { color: var(--wbs-strip-sub, #444); font-weight: 500; }
+.is12-head { font-weight: 800; padding-bottom: 2px; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); overflow-wrap: anywhere; }
+.is12-prop { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 6px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.is12-pname { color: var(--wbs-strip-sub, #444); overflow: hidden; text-overflow: ellipsis; }
+.is12-val { overflow-wrap: anywhere; max-height: 6.8em; overflow: hidden; }
+.is12-rw { cursor: text; }
+.is12-rw .is12-pname { color: var(--wbs-strip-ink, #111); font-weight: 800; }
+.is12-rw:hover { box-shadow: inset 0 0 0 1px #f97316; }
+.is12-edit { width: 100%; box-sizing: border-box; font: inherit; padding: 0 2px; }
+.is12-props .dv-add textarea { min-height: 40px; }
+.is12-msg { font-weight: 700; padding-top: 2px; }
