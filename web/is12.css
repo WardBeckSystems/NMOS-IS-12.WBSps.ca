@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub. All rights reserved. Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). Distribution and reuse, in part or in any form, is strictly frowned upon; usage and permissions: 1@like.audio */
-/* NMOS IS-12 in the Discovery bay: M498 modules (css/components/discovery.css), the open device's tree and
+/* NMOS IS-12 in the Discovery bay: its own IS-12 modules (laid out as css/components/discovery.css), the open device's tree and
    properties on the strip card, in the theme's tokens */
 .is12-rack { display: flex; flex: none; }
 .routing-unit .is12-rack { display: contents; }

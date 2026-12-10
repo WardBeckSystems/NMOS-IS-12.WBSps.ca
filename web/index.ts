@@ -48,7 +48,7 @@ export class Is12View {
   build(): this {
     this.el.innerHTML = `
       <section class="dv-m498 is12-tools" data-rack-break="page" data-rack-group="NMOS IS-12" aria-label="NMOS IS-12">
-        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>M498</span></div><div class="wbs-mod-does">IS-12</div>
+        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>IS-12</span></div><div class="wbs-mod-does">NODE</div>
         <div class="is12-keys">
           <button type="button" class="dv-key" data-is12="advertise" title="Every TAP module on NMOS as an IS-12 device">ADVERTISE</button>
           <button type="button" class="dv-key" data-is12="control" title="Controllers may POST to the TAP's API (off: read only)">CONTROL</button>
@@ -63,7 +63,7 @@ export class Is12View {
       <div class="dv-rack is12-rack" data-is12-list="mine"></div>
       <div class="dv-rack is12-rack" data-is12-list="heard"></div>
       <section class="dv-m498 is12-device" data-rack-units="2" style="--rack-units:2" aria-label="The open IS-12 device">
-        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>M498</span></div><div class="wbs-mod-does" data-is12-title>DEVICE</div>
+        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>IS-12</span></div><div class="wbs-mod-does" data-is12-title>DEVICE</div>
         <div class="is12-tree" data-is12-tree></div>
         <div class="is12-props" data-is12-props></div>
         <i class="dv-screw dv-screw-bottom"></i>
@@ -165,12 +165,12 @@ export class Is12View {
     this.poll();
   }
 
-  /** M498s of rows, 8 a module (the rack lays them out). */
+  /** IS-12 modules of rows, 8 a module (the rack lays them out). */
   private m498(label: string, rows: string[], empty: string): string {
     const chunks: string[][] = [];
     for (let i = 0; i < Math.max(1, rows.length); i += 8) chunks.push(rows.slice(i, i + 8));
     return chunks.map((c, i) => `<div class="dv-m498">
-      <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>M498</span></div><div class="wbs-mod-does">${label}${chunks.length > 1 ? ` ${i + 1}` : ''}</div>
+      <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>IS-12</span></div><div class="wbs-mod-does">${label}${chunks.length > 1 ? ` ${i + 1}` : ''}</div>
       <div class="dv-m498-body">${c.length ? c.join('') : `<div class="dv-empty">${empty}</div>`}</div>
       <i class="dv-screw dv-screw-bottom"></i>
     </div>`).join('');
@@ -262,7 +262,7 @@ export class Is12View {
   private apiOf(el: Element): ApiTarget | null {
     if (!this.el.contains(el)) return null;
     const h = el as HTMLElement, d = h.dataset, D = this.d ?? {};
-    const module = 'M498 NMOS IS-12';
+    const module = 'IS-12 NMOS';
     const does = "The TAP's modules as NMOS IS-12 devices, and an IS-12 controller for the devices out there";
     if (d.is12) {
       const on = !!D.transmit?.[d.is12];
