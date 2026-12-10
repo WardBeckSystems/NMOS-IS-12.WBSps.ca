@@ -370,7 +370,7 @@ impl Device {
             if p["isSequence"] != true {
                 return Err((st::INVALID, format!("{} is not a sequence", p["name"].as_str().unwrap_or("?"))));
             }
-            Ok(this.get(oid, id, host)?)
+            this.get(oid, id, host)
         };
         let r: Result<Value, (u16, String)> = match method {
             (1, 1) => need_id().and_then(|id| self.get(oid, id, host)),
