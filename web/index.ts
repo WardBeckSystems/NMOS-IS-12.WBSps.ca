@@ -249,7 +249,10 @@ export class Is12View {
         <span class="is12-pname">${esc(p.name)}</span>${val}</div>`;
     }).join('');
     // an API block takes a POST (its Post method, 3m1)
-    const post = (o.methods ?? []).some((m: any) => m.name === 'Post' && m.id?.level === 3 && m.id?.index === 1);
+    // only where the path takes a POST (its methods property says)
+    const methods = (o.props ?? []).find((p: any) => p.name === 'methods')?.value;
+    const post = (o.methods ?? []).some((m: any) => m.name === 'Post' && m.id?.level === 3 && m.id?.index === 1)
+      && (!Array.isArray(methods) || methods.includes('POST'));
     const tools = post ? `<div class="dv-add"><textarea rows="2" spellcheck="false" data-is12-body placeholder="{ JSON body }" aria-label="POST body"></textarea>
         <div class="dv-add-row"><button type="button" class="dv-btn" data-is12-act="post">POST</button></div></div>` : '';
     this.el.querySelector('[data-is12-props]')!.innerHTML = `<div class="is12-head">${esc(o.path.join('.'))} · oid ${o.oid}</div>${props}${tools}<div class="is12-msg" data-is12-msg></div>`;
