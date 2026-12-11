@@ -76,7 +76,6 @@ export class Is12View {
     this.el.addEventListener('keydown', (e) => this.keydown(e as KeyboardEvent));
     registerApiHover((el) => this.apiOf(el));
     // polled while a module of it shows (the bay itself is display: contents in the Rack: no box to watch)
-    this.poll();
     const timer = new ShownTimer(POLL_MS, () => this.poll());
     this.el.querySelectorAll('.is12-tools, .is12-device').forEach((m) => timer.watch(m));
     return this;
