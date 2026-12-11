@@ -450,6 +450,11 @@ pub fn start() {
     started();
     build_devices();
     let p = port();
+    if crate::unserved() {
+        wbs_log::info("IS-12", &format!("profile {}: no node on :{p} (it announces nothing)", wbs_common::profile::current().name()));
+        let _ = SERVING.set(None);
+        return;
+    }
     let served = match TcpListener::bind(("0.0.0.0", p)) {
         Ok(l) => {
             std::thread::Builder::new()

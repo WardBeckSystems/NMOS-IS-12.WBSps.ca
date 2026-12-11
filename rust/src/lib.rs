@@ -20,6 +20,8 @@
 //! POST /api/is12  {"advertise": bool} | {"control": bool} | {"add": url} | {"remove": url}
 //!                 | {"set": {href, oid, id: {level, index}, value}} | {"invoke": {href, oid, methodId, arguments}}
 //! Saved in is12.json beside the log. WBS_DRY_RUN=1: serves, advertises nothing (WBS_IS12_LIVE=1 advertises anyway).
+//! The install profile (wbs_common::profile): listen and local neither serve :9014 nor advertise; a live switch to
+//! them leaves the registry and stops advertising at once.
 
 pub mod controller;
 pub mod model;
@@ -40,9 +42,14 @@ pub fn port() -> u16 {
     std::env::var("WBS_IS12_PORT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(9014)
 }
 
-/// Dry run: serve, advertise nothing.
+/// Advertise nothing: the install profile announces nothing, or a dry run (WBS_IS12_LIVE=1 advertises anyway).
 pub fn quiet() -> bool {
-    wbs_common::dry_run() && std::env::var("WBS_IS12_LIVE").map(|v| v.trim() != "1").unwrap_or(true)
+    !wbs_common::profile::announce_with(Some("WBS_IS12_LIVE"))
+}
+
+/// Do not even serve :9014: the install profile announces nothing (a dry run still serves, as before).
+pub fn unserved() -> bool {
+    !wbs_common::profile::gates().announce && std::env::var("WBS_IS12_LIVE").map(|v| v.trim() != "1").unwrap_or(true)
 }
 
 pub(crate) struct State {
@@ -115,7 +122,9 @@ pub fn status(query: &str) -> Value {
         "transmit": server::status(advertise, control),
         "receive": controller::status(open.as_deref()),
         "events": events,
-        "dry_run": quiet(),
+        "dry_run": wbs_common::dry_run(),
+        // advertising allowed now (the install profile, WBS_DRY_RUN, WBS_IS12_LIVE)
+        "announce": !quiet(),
     })
 }
 
