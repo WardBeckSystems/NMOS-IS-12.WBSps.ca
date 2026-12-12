@@ -132,7 +132,7 @@ fn devices() -> MutexGuard<'static, BTreeMap<String, Device>> {
     D.get_or_init(|| Mutex::new(BTreeMap::new())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// One device per plugged-in plugin, its API blocks from the catalogue build.rs read.
+/// One device per plugged-in plugin, its API blocks from the plugin's own endpoint catalogue.
 fn build_devices() {
     let ver = env!("CARGO_PKG_VERSION");
     let labels = state().labels.clone();
@@ -143,7 +143,9 @@ fn build_devices() {
         if name.contains(['/', '.', ' ']) || name == "params" {
             continue;
         }
-        let paths: Vec<(&str, bool, bool)> = model::API.iter().find(|(n, _)| *n == name).map(|(_, p)| p.to_vec()).unwrap_or_default();
+        // the plugin's own endpoint catalogue (Plugin::endpoints): nobody reads another module's sources
+        let eps = p.endpoints();
+        let paths: Vec<(&str, bool, bool)> = eps.iter().map(|e| (e.path.as_str(), e.get, e.post)).collect();
         let mut dev = Device::new(name, &device_id(name), &format!("{}-{name}", host_name()), ver, &paths);
         let params: Vec<wbs_plugin::params::Param> = wbs_plugin::params::all().into_iter().map(|e| e.param).filter(|p| p.module == name).collect();
         dev.add_params(&params);

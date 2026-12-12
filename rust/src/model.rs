@@ -25,7 +25,6 @@ use wbs_plugin::params::{Kind as PKind, Param};
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }
-pub use generated::API;
 
 pub const NC_VERSION: &str = "v1.0.0";
 pub const ENDPOINT_CLASS: [i64; 4] = [1, 2, 0, 1];
