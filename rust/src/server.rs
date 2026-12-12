@@ -61,6 +61,104 @@ impl Host for TapHost {
     fn param_set(&self, path: &str, value: &Value) -> Result<Value, String> {
         wbs_plugin::params::set(path, value)
     }
+    fn monitor(&self, key: &str) -> Value {
+        // percent-encoded (qs_first decodes)
+        let enc: String = key.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let q = format!("key={enc}");
+        match wbs_plugin::route_get("/api/bcp008/monitor", &q).map(reply_json) {
+            Some(Ok(v)) => v,
+            _ => Value::Null,
+        }
+    }
+    fn monitor_set(&self, key: &str, prop: &str, value: &Value) -> Result<Value, String> {
+        self.post("/api/bcp008", &json!({"set": {"key": key, "id": prop, "value": value}})).unwrap_or_else(|| Err("no BCP-008 module".into()))
+    }
+    fn monitor_call(&self, key: &str, method: &str) -> Result<Value, String> {
+        self.post("/api/bcp008", &json!({"call": {"key": key, "method": method}})).unwrap_or_else(|| Err("no BCP-008 module".into()))
+            .map(|v| v.get("value").cloned().unwrap_or(Value::Null))
+    }
+}
+
+/// The Tap for one frame of commands: a BCP-008 monitor read once however many of its properties are asked
+/// (a controller's walk reads them all in one frame).
+#[derive(Default)]
+struct FrameHost {
+    monitors: std::cell::RefCell<HashMap<String, Value>>,
+}
+
+impl Host for FrameHost {
+    fn get(&self, path: &str) -> Option<Result<Value, String>> {
+        TapHost.get(path)
+    }
+    fn post(&self, path: &str, body: &Value) -> Option<Result<Value, String>> {
+        TapHost.post(path, body)
+    }
+    fn control(&self) -> bool {
+        TapHost.control()
+    }
+    fn param_value(&self, path: &str) -> Value {
+        TapHost.param_value(path)
+    }
+    fn param_set(&self, path: &str, value: &Value) -> Result<Value, String> {
+        TapHost.param_set(path, value)
+    }
+    fn monitor(&self, key: &str) -> Value {
+        if let Some(v) = self.monitors.borrow().get(key) {
+            return v.clone();
+        }
+        // the first ask of a frame: every monitor at once (one walk reads them all)
+        if self.monitors.borrow().is_empty() {
+            if let Some(Ok(all)) = wbs_plugin::route_get("/api/bcp008/monitors", "").map(reply_json) {
+                let mut m = self.monitors.borrow_mut();
+                for x in all.as_array().into_iter().flatten() {
+                    if let Some(k) = x["key"].as_str() {
+                        m.insert(k.to_string(), json!({"props": x["props"], "touchpoints": x["touchpoints"]}));
+                    }
+                }
+                if let Some(v) = m.get(key) {
+                    return v.clone();
+                }
+            }
+        }
+        let v = TapHost.monitor(key);
+        self.monitors.borrow_mut().insert(key.to_string(), v.clone());
+        v
+    }
+    fn monitor_set(&self, key: &str, prop: &str, value: &Value) -> Result<Value, String> {
+        self.monitors.borrow_mut().remove(key);
+        TapHost.monitor_set(key, prop, value)
+    }
+    fn monitor_call(&self, key: &str, method: &str) -> Result<Value, String> {
+        self.monitors.borrow_mut().remove(key);
+        TapHost.monitor_call(key, method)
+    }
+}
+
+// ---- BCP-008: the bcp008 module's status monitors in its device ----
+
+/// The bcp008 module's monitors as objects of its device now: the blocks whose members changed (notified to whoever
+/// subscribed), and every monitor's properties (for the changes since the last look).
+fn sync_monitors() -> Vec<(u32, BTreeMap<String, Value>)> {
+    let module = model::MONITORS_MODULE;
+    if !devices().contains_key(module) {
+        return Vec::new();
+    }
+    let Some(Ok(v)) = wbs_plugin::route_get("/api/bcp008/monitors", "").map(reply_json) else { return Vec::new() };
+    let list = v.as_array().cloned().unwrap_or_default();
+    let (changed, keys, members) = {
+        let mut all = devices();
+        let Some(d) = all.get_mut(module) else { return Vec::new() };
+        let changed = d.sync_monitors(&list);
+        let members: Vec<(u32, Value)> = changed.iter().filter_map(|b| d.get(*b, (2, 2), &TapHost).ok().map(|m| (*b, m))).collect();
+        (changed, d.monitor_keys(), members)
+    };
+    if !changed.is_empty() {
+        notify(module, &members.into_iter().map(|(b, m)| (b, (2, 2), m)).collect::<Vec<_>>());
+    }
+    let by_key: HashMap<&str, &Value> = list.iter().filter_map(|m| Some((m["key"].as_str()?, &m["props"]))).collect();
+    keys.into_iter()
+        .filter_map(|(oid, k)| by_key.get(k.as_str()).and_then(|p| p.as_object()).map(|p| (oid, p.iter().map(|(a, b)| (a.clone(), b.clone())).collect())))
+        .collect()
 }
 
 // ---- identity ----
@@ -243,6 +341,9 @@ fn handle_text(module: &str, text: &str, subs: &Arc<Mutex<HashSet<u32>>>) -> Vec
         Some(0) => {
             let Some(cmds) = msg["commands"].as_array() else { return vec![proto_error(400, "commands missing")] };
             let mut responses = Vec::new();
+            // a copy to work on, once a frame: a Get may call the Tap's own routes (this one included)
+            let Some(mut dev) = devices().get(module).cloned() else { return vec![proto_error(404, "device gone")] };
+            let host = FrameHost::default();
             for c in cmds {
                 // a handle is 1 … 65535
                 let Some(handle) = c["handle"].as_u64().filter(|h| (1..=65535).contains(h)) else {
@@ -252,10 +353,8 @@ fn handle_text(module: &str, text: &str, subs: &Arc<Mutex<HashSet<u32>>>) -> Vec
                     responses.push(json!({"handle": handle, "result": {"status": 400, "errorMessage": "oid and methodId needed"}}));
                     continue;
                 };
-                // a copy to work on: a Get may call the Tap's own routes (this one included)
-                let Some(mut dev) = devices().get(module).cloned() else { return vec![proto_error(404, "device gone")] };
                 let args = if c["arguments"].is_object() { c["arguments"].clone() } else { json!({}) };
-                let (result, changes) = dev.invoke(oid as u32, (l as u32, i as u32), &args, &TapHost);
+                let (result, changes) = dev.invoke(oid as u32, (l as u32, i as u32), &args, &host);
                 if !changes.is_empty() {
                     let mut all = devices();
                     if let Some(d) = all.get_mut(module) {
@@ -334,6 +433,7 @@ fn ws_session(mut ws: WebSocket<TcpStream>, module: String, peer: String) {
 /// The value a subscribed endpoint last showed, so only a change is sent.
 fn watcher() {
     let mut last: HashMap<(String, u32), String> = HashMap::new();
+    let mut mon_last: HashMap<u32, BTreeMap<String, Value>> = HashMap::new();
     while !wbs_common::is_shutting_down() {
         std::thread::sleep(Duration::from_secs(1));
         let mut want: HashSet<(String, u32)> = HashSet::new();
@@ -343,11 +443,39 @@ fn watcher() {
             }
         }
         last.retain(|k, _| want.contains(k));
+        // BCP-008: while a controller has the monitors' device open, its list and values every second
+        if sessions().iter().any(|s| s.module == model::MONITORS_MODULE) {
+            let now = sync_monitors();
+            let subs: HashSet<u32> = want.iter().filter(|(m, _)| m == model::MONITORS_MODULE).map(|(_, o)| *o).collect();
+            let mut changes = Vec::new();
+            for (oid, props) in &now {
+                let seen = mon_last.insert(*oid, props.clone());
+                if !subs.contains(oid) {
+                    continue;
+                }
+                if let Some(old) = seen {
+                    for (k, v) in props {
+                        if old.get(k) != Some(v) {
+                            if let Some((l, i)) = k.split_once('p').and_then(|(l, i)| Some((l.parse().ok()?, i.parse().ok()?))) {
+                                changes.push((*oid, (l, i), v.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+            mon_last.retain(|o, _| now.iter().any(|(n, _)| n == o));
+            notify(model::MONITORS_MODULE, &changes);
+        } else {
+            mon_last.clear();
+        }
         if !want.is_empty() {
             // a controller listens: the registry reads its modules at the quick rate
             wbs_plugin::params::want();
         }
         for (module, oid) in want {
+            if module == model::MONITORS_MODULE && devices().get(&module).is_some_and(|d| d.monitor_keys().iter().any(|(o, _)| *o == oid)) {
+                continue;
+            }
             // a parameter: the registry's value, as it is
             let param = devices().get(&module).and_then(|d| d.param_oids().into_iter().find(|(o, _)| *o == oid).map(|(_, p)| p));
             if let Some(path) = param {
@@ -427,6 +555,9 @@ fn conn(mut s: TcpStream) {
             return;
         }
         let _ = s.set_read_timeout(None);
+        if module.as_deref() == Some(model::MONITORS_MODULE) {
+            sync_monitors();
+        }
         match tungstenite::accept(s) {
             Ok(ws) => ws_session(ws, module.unwrap(), peer),
             Err(e) => wbs_log::warn("IS-12", &format!("upgrade from {peer}: {e}")),
