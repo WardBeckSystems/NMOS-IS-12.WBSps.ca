@@ -108,6 +108,39 @@ pub(crate) fn event(msg: String) {
     }
 }
 
+/// IS-12's devices (GET /api/plugins): its NMOS node (:9014, an IS-04 device with an IS-12 control per Tap module)
+/// and its controller (the IS-12 controls heard, those open now). Cheap: counters and flags (no lookup, no browse).
+pub fn devices() -> Vec<wbs_plugin::Device> {
+    let (advertise, control) = { let st = state(); (st.advertise, st.control) };
+    devices_of(server::facts(), controller::facts(), advertise, control)
+}
+
+fn devices_of((served, on_air, modules, sessions): (Option<u16>, bool, usize, usize), (heard, others, opened): (usize, usize, usize), advertise: bool, control: bool) -> Vec<wbs_plugin::Device> {
+    vec![
+        wbs_plugin::Device {
+            id: "node".into(),
+            label: "IS-12 NODE".into(),
+            kind: "nmos-node".into(),
+            on: served.is_some(),
+            writes: Vec::new(),
+            reads: Vec::new(),
+            endpoints: vec!["/api/is12#advertise".into(), "/api/is12#control".into()],
+            extra: json!({"port": served.unwrap_or_else(port), "apis": ["IS-04 v1.3", "IS-12 ncp v1.0"], "devices": modules, "sessions": sessions,
+                          "on_nmos": on_air, "advertise": advertise, "control": control}),
+        },
+        wbs_plugin::Device {
+            id: "controller".into(),
+            label: "IS-12 CONTROLLER".into(),
+            kind: "nmos-controller".into(),
+            on: opened > 0,
+            writes: Vec::new(),
+            reads: Vec::new(),
+            endpoints: vec!["/api/is12#open".into(), "/api/is12#set".into(), "/api/is12#invoke".into()],
+            extra: json!({"heard": heard, "heard_elsewhere": others, "open": opened}),
+        },
+    ]
+}
+
 /// GET /api/is12
 pub fn status(query: &str) -> Value {
     let open = wbs_plugin::reply::qs_first(query, "open");
@@ -185,4 +218,16 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
 pub fn start() {
     server::start();
     controller::start();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn devices_node_and_controller() {
+        let d = super::devices_of((Some(9014), false, 30, 1), (5, 2, 0), true, false);
+        assert_eq!(d.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["node", "controller"]);
+        assert!(d[0].on && !d[1].on);
+        assert_eq!((d[0].extra["port"].as_u64(), d[0].extra["devices"].as_u64()), (Some(9014), Some(30)));
+        assert_eq!(d[1].extra["heard"], 5);
+    }
 }

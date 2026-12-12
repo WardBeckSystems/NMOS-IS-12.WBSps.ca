@@ -11,6 +11,9 @@ impl Plugin for Is12 {
     fn name(&self) -> &'static str {
         "is12"
     }
+    fn devices(&self) -> Vec<wbs_plugin::Device> {
+        crate::devices()
+    }
     fn start(&self) {
         crate::start();
     }

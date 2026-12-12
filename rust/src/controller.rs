@@ -215,6 +215,12 @@ fn open() -> MutexGuard<'static, HashMap<String, Open>> {
 }
 
 /// The page wants `href` open.
+/// The controller for GET /api/plugins: (controls heard, of them on other hosts, open now).
+pub fn facts() -> (usize, usize, usize) {
+    let (heard, others) = { let e = endpoints(); (e.len(), e.values().filter(|x| !x.mine).count()) };
+    (heard, others, open().len())
+}
+
 pub fn want(href: &str) {
     let mut o = open();
     if let Some(x) = o.get_mut(href) {

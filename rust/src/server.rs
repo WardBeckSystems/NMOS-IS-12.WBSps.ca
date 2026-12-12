@@ -662,6 +662,13 @@ fn registrar() {
     }
 }
 
+/// The node for GET /api/plugins: (port served, on NMOS now, IS-04 devices, control sessions). No address lookup.
+pub fn facts() -> (Option<u16>, bool, usize, usize) {
+    let on_air = REGISTERED.lock().unwrap().is_some() || NODE_MDNS.lock().unwrap().is_some();
+    let sessions = sessions().len();
+    (SERVING.get().copied().flatten(), on_air, devices().len(), sessions)
+}
+
 /// The transmitters for GET /api/is12.
 pub fn status(advertise: bool, control: bool) -> Value {
     let ss = sessions();
